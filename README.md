@@ -42,6 +42,7 @@ lsdc ctf setup                  # then lsdctl takes over: the wizard (it asks ab
 lsdc ls                         # every instance: port, state, version, outdated or not
 lsdc ports                      # the cluster's ports: whose, and which are free
 lsdc port tdm 32890             # move an instance (lsdc tdm set port 32890 is the same)
+lsdc rename tdm arena           # call it something else here; it keeps running, its data and port too
 
 lsdc ctf status                 # any lsdctl command, on one instance
 lsdc ctf,tdm set masterlist_enabled false
@@ -56,6 +57,9 @@ lsdc update all                 # move them to it (lsd-docker's own update, one 
 lsdc stop tdm; lsdc start all; lsdc logs ctf -f
 lsdc rm tdm [--keep-data]
 ```
+
+An instance's name is the cluster's own. The one players see in the
+server list is a setting: `lsdc ctf set masterlist_name "'My server'"`.
 
 An instance's port is the cluster's to keep: after any lsdctl command
 (`setup` and `edit` may change it too), lsdc moves the instance to the
@@ -73,6 +77,9 @@ git config core.hooksPath githooks
 `githooks/commit-msg` refuses a message that mentions Claude or AI or
 carries a co-author or generated-by line. Rebase and cherry-pick skip
 hooks; check a range with `githooks/commit-msg --range <range>`.
+
+`dev/smoke.sh` builds the image and tries `lsdc` on a throwaway cluster
+(`LSD_IMAGE=<local lsd-docker image>` to not pull one).
 
 To try a change: `docker build -t lsd-cluster:dev .`, then run it as
 install.sh does with that image. `LSDC_IMAGE` (inside the cluster)

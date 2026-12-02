@@ -5,7 +5,8 @@
 #
 # Runs inside the cluster's container, against its own Docker engine.
 # An instance is an lsd-docker container labelled lsd-cluster.instance;
-# Docker is the only record: the list is `docker ps`, a port is what the
+# Docker is the only record: the list is `docker ps`, a name is the
+# container's, its data is the volume on its /data, a port is what the
 # container publishes, a version is its image's label. Every instance
 # keeps its accounts and bans on one volume (lsd-shared), so admin work
 # done on one is done on all.
@@ -29,6 +30,7 @@ lsdc -- administer the lsd-docker servers of this cluster
   lsdc ls                                   every instance: port, state, version
   lsdc ports                                the cluster's ports: whose, and which are free
   lsdc port <name> <P>                      move an instance to another port
+  lsdc rename <name> <new name>             the name it has here (what players see: lsdc <name> set masterlist_name)
   lsdc outdated                             fetch the newest image; list who is behind
   lsdc update <name>... | all               move instances to the newest image
   lsdc start|stop|restart <name>... | all
@@ -50,8 +52,44 @@ instances() {
 	docker ps -a --filter "label=$LABEL" --format '{{.Names}}' | sort
 }
 
+# The label says the container is ours; its value is the name it was made
+# with, which rename leaves behind.
 is_instance() {
-	[ "$(docker inspect -f "{{index .Config.Labels \"$LABEL\"}}" "$1" 2>/dev/null)" = "$1" ]
+	[ -n "$(docker container inspect -f "{{index .Config.Labels \"$LABEL\"}}" "$1" 2>/dev/null)" ]
+}
+
+# A name a new or renamed instance may take: well formed, no word lsdc
+# reads as something else, no other container's.
+check_name() {
+	echo "$1" | grep -Eq '^[a-z0-9][a-z0-9_.-]{0,30}$' \
+		|| die "$1: a name is lowercase letters, digits, _ . - (at most 31)"
+	case "$1" in
+	all|help|new|ls|ports|port|rename|outdated|update|start|stop|restart|logs|rm|account|version)
+		die "$1 is a word of lsdc's: another name" ;;
+	"$SHARED") die "$1 is the shared volume's name: another one" ;;
+	# lsd-docker's update makes and deletes <name>-next and <name>-old
+	*-next|*-old) die "$1: -next and -old are what an update calls its containers: another name" ;;
+	esac
+	! docker container inspect "$1" >/dev/null 2>&1 || die "$1 exists already (lsdc ls)"
+}
+
+# The volume an instance's data is on: named after it when it was made,
+# and still called that after a rename (Docker renames no volume).
+volume_of() {
+	docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$1"
+}
+
+# The volume for a new instance: its name, or that with a number when a
+# renamed instance's data has it. One nobody uses is what rm --keep-data
+# kept: never written over.
+new_volume() {
+	v=$1 i=2
+	while docker volume inspect "$v" >/dev/null 2>&1; do
+		[ -n "$(docker ps -aq --filter "volume=$v")" ] \
+			|| die "the volume $v is an instance's kept data (rm --keep-data): another name, or docker volume rm $v"
+		v=$1-$i i=$((i + 1))
+	done
+	echo "$v"
 }
 
 # The UDP port an instance publishes (host side, which is its server's).
@@ -145,8 +183,8 @@ shared_volume() {
 	docker run --rm -v "$SHARED:/shared" --entrypoint sh "$IMAGE" -c 'chown lsd:lsd /shared'
 }
 
-# A shell in the image against an instance's volume while no server runs
-# on it: the settings new writes after setup.
+# A shell in the image against an instance's volume ($1) while no server
+# runs on it: the settings new writes after setup.
 offline_sh() {
 	docker run --rm -v "$1:/data" -v "$SHARED:/shared" --entrypoint sh "$IMAGE" -c "$2"
 }
@@ -163,27 +201,23 @@ cmd_new() {
 		esac
 	done
 	[ -n "$name" ] || die "new <name> [--port P]"
-	echo "$name" | grep -Eq '^[a-z0-9][a-z0-9_.-]{0,30}$' \
-		|| die "$name: a name is lowercase letters, digits, _ . - (at most 31)"
-	[ "$name" != all ] && [ "$name" != "$SHARED" ] || die "$name is reserved"
-	if docker container inspect "$name" >/dev/null 2>&1 || docker volume inspect "$name" >/dev/null 2>&1; then
-		die "$name exists already (lsdc rm $name first)"
-	fi
+	check_name "$name"
+	volume=$(new_volume "$name")
 
 	if [ -z "$port" ]; then port=$(free_port); else check_port "$port"; fi
 
 	have_image
 	shared_volume
-	docker volume create "$name" >/dev/null
+	docker volume create "$volume" >/dev/null
 
 	# lsd-docker's defaults, unlisted until someone says otherwise: the
 	# wizard (lsdc <name> setup) asks whether to list it, the rest is
 	# lsdctl's to change afterwards, on the running instance.
-	docker run --rm -v "$name:/data" "$IMAGE" setup --defaults >/dev/null \
-		|| { docker volume rm "$name" >/dev/null; die "setup failed; nothing kept"; }
+	docker run --rm -v "$volume:/data" "$IMAGE" setup --defaults >/dev/null \
+		|| { docker volume rm "$volume" >/dev/null; die "setup failed; nothing kept"; }
 
 	# Its port, and the admin work kept with every other instance's.
-	offline_sh "$name" "
+	offline_sh "$volume" "
 		set -e
 		lsdctl set port $port --no-restart
 		lsdctl set masterlist_enabled False --no-restart
@@ -193,7 +227,7 @@ cmd_new() {
 
 	docker run -d --name "$name" --label "$LABEL=$name" --restart unless-stopped \
 		-p "$port:$port/udp" -e LSD_HOST_ADDRESSES="${LSD_HOST_ADDRESSES:-}" \
-		-v "$name:/data" -v "$SHARED:/shared" "$IMAGE" >/dev/null
+		-v "$volume:/data" -v "$SHARED:/shared" "$IMAGE" >/dev/null
 	wait_up "$name"
 	echo "$name is up on $port/udp, unlisted, on lsd-docker's defaults"
 	docker exec "$name" lsdctl address
@@ -227,7 +261,7 @@ cmd_port() {
 	if running "$name"; then
 		docker exec "$name" lsdctl set port "$port" --no-restart >/dev/null
 	else
-		offline_sh "$name" "lsdctl set port $port --no-restart" >/dev/null
+		offline_sh "$(volume_of "$name")" "lsdctl set port $port --no-restart" >/dev/null
 	fi
 	docker run --rm --volumes-from "$name" -v /var/run/docker.sock:/var/run/docker.sock \
 		"$(docker inspect -f '{{.Config.Image}}' "$name")" update --name "$name" --no-pull >/dev/null \
@@ -235,6 +269,17 @@ cmd_port() {
 	wait_up "$name"
 	echo "$name is on $port/udp"
 	docker exec "$name" lsdctl address
+}
+
+# The container's name and nothing else: the server keeps running, its
+# players on it.
+cmd_rename() {
+	[ $# -eq 2 ] || die "rename <name> <new name>"
+	is_instance "$1" || die "no instance called $1 (lsdc ls)"
+	[ "$1" != "$2" ] || die "$1 is called that already"
+	check_name "$2"
+	docker rename "$1" "$2"
+	echo "$1 is now $2"
 }
 
 cmd_ls() {
@@ -305,12 +350,13 @@ cmd_rm() {
 	done
 	[ -n "$name" ] || die "rm <name> [--keep-data]"
 	is_instance "$name" || die "no instance called $name"
+	volume=$(volume_of "$name")
 	# -v: its anonymous volumes; the named one is decided below
 	docker rm -f -v "$name" >/dev/null
 	if [ -n "$keep" ]; then
-		echo "$name removed; its volume $name is kept"
+		echo "$name removed; its volume $volume is kept"
 	else
-		docker volume rm "$name" >/dev/null
+		docker volume rm "$volume" >/dev/null
 		echo "$name removed, with its volume"
 	fi
 }
@@ -377,6 +423,7 @@ new) shift; cmd_new "$@" ;;
 ls) cmd_ls ;;
 ports) cmd_ports ;;
 port) shift; cmd_port "$@" ;;
+rename) shift; cmd_rename "$@" ;;
 outdated) cmd_outdated ;;
 update) shift; cmd_update "$@" ;;
 start|stop|restart) cmd_state "$@" ;;
