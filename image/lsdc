@@ -18,6 +18,7 @@ SHARED=lsd-shared
 LABEL=lsd-cluster.instance
 PORT_LO=${PORTS%-*}
 PORT_HI=${PORTS#*-}
+if [ -t 0 ]; then TTY=1; else TTY=''; fi
 
 die() { echo "lsdc: $*" >&2; exit 1; }
 
@@ -101,8 +102,9 @@ port_of() {
 # A port an instance may take: a number, in the range, held by no other.
 check_port() {
 	echo "$1" | grep -Eq '^[0-9]+$' || die "port $1: not a number"
-	[ "$1" -ge "$PORT_LO" ] && [ "$1" -le "$PORT_HI" ] \
-		|| die "port $1 is outside $PORTS, the ports this cluster publishes"
+	if [ "$1" -lt "$PORT_LO" ] || [ "$1" -gt "$PORT_HI" ]; then
+		die "port $1 is outside $PORTS, the ports this cluster publishes"
+	fi
 	for n in $(instances); do
 		[ "$n" != "${2:-}" ] || continue
 		[ "$(port_of "$n")" != "$1" ] || die "port $1 is $n's (lsdc ports)"
@@ -192,7 +194,7 @@ offline_sh() {
 # ------------------------------------------------------------- commands
 
 cmd_new() {
-	name= port=
+	name='' port=''
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--port) port=${2:-}; [ -n "$port" ] || die "--port needs a number"; shift 2 ;;
@@ -289,7 +291,7 @@ cmd_ls() {
 	printf '%-16s %-6s %-10s %-14s %s\n' NAME PORT STATE VERSION IMAGE
 	for n in $list; do
 		state=$(docker inspect -f '{{.State.Status}}' "$n")
-		if [ -z "$latest" ]; then img=?
+		if [ -z "$latest" ]; then img='?'
 		elif outdated_p "$n"; then img=outdated
 		else img=newest; fi
 		printf '%-16s %-6s %-10s %-14s %s\n' "$n" "$(port_of "$n")" "$state" "$(version_of "$n")" "$img"
@@ -340,7 +342,7 @@ cmd_state() {
 }
 
 cmd_rm() {
-	name= keep=
+	name='' keep=''
 	for a in "$@"; do
 		case "$a" in
 		--keep-data) keep=1 ;;
@@ -365,7 +367,7 @@ cmd_rm() {
 cmd_account() {
 	for n in $(instances); do
 		if running "$n"; then
-			exec docker exec -i $( [ -t 0 ] && echo -t ) "$n" lsdctl account "$@"
+			exec docker exec -i ${TTY:+-t} "$n" lsdctl account "$@"
 		fi
 	done
 	die "no instance is running; accounts are reached through one"
@@ -403,7 +405,7 @@ cmd_lsdctl() {
 	fi
 	status=0
 	if [ "$(echo "$list" | wc -l)" -eq 1 ]; then
-		docker exec -i $( [ -t 0 ] && echo -t ) "$list" lsdctl "$@" || status=$?
+		docker exec -i ${TTY:+-t} "$list" lsdctl "$@" || status=$?
 		follow_port "$list" || status=1
 		return $status
 	fi

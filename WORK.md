@@ -29,7 +29,7 @@ DONE (commit), BLOCKED (on what).
 | 2 | Scope: a CLI that creates lsd-docker instances and runs lsdctl on one, several or all of them | DONE (study 2026-11-25; decisions above) |
 | 4 | commit-msg hook: no mention of Claude/AI in commit messages | DONE (uncommitted) |
 | 6 | The cluster: Dockerfile (dind), install.sh, `lsdc` new/ls/outdated/update/start/stop/restart/logs/rm/account and lsdctl on one, several or all | DONE (tested live in a test cluster, see log) |
-| 7 | Publish the image: CI building ghcr.io/fran6nd/lsd-cluster (install.sh pulls it), and tests (a smoke run like lsd-docker's dev/smoke.sh) | TODO |
+| 7 | Publish the image: CI (.github/workflows/ci.yml) lints and runs dev/smoke.sh on every push, and on a version tag (dev/release.sh) publishes ghcr.io/fran6nd/lsd-cluster | DONE |
 | 8 | Shared content: maps, bot trees, catalog entries -- shared by every instance or per instance? | TODO (owner) |
 | 9 | lsd-docker: a listed server cannot start without DNS (masterlist_connect raises, the server exits and restarts every 30 s) | TODO (in lsd-docker) |
 | 10 | `new` only takes a port (lsd-docker's defaults, then lsdctl configures it); `ports`; `port <name> <P>`; the published port follows the settings after any lsdctl command | DONE (tested live) |
@@ -51,3 +51,4 @@ DONE (commit), BLOCKED (on what).
 - 2026-11-25: owner: new takes only --port, lsdctl's config takes over; change ports, list them. Item 10 built and tested in a test cluster: new with and without --port, ports, port (and set port) to a free port, refused for a taken one or one outside the range; a port changed in the settings behind lsdc's back moved the instance on the next lsdc command, and was put back when the port was another instance's.
 - 2026-11-25: owner: instances start unlisted; the wizard asks. new sets masterlist_enabled False; lsd-docker's setup (quick and full) asks "List the server publicly" with the current value as its default. Checked live: a new instance is unlisted and never reaches a masterlist.
 - 2026-12-03: owner: rename an instance (item 11). It is `docker rename`: nothing restarts, the image, port and data stay. For that the label only says a container is the cluster's (its value is the name it was made with), and an instance's data is the volume on its /data, not the one called like it: `new` with a freed name takes a volume with a number (one-2). Refused: a taken name, lsdc's own words, lsd-shared, *-old and *-next (lsd-docker's update makes and deletes containers so called). dev/smoke.sh added: a throwaway cluster, nothing published on the host.
+- 2026-12-03: item 7: until now no image was published, so install.sh had nothing to pull. CI as above, amd64 and arm64; versions are lsd-docker's, the date and a counter.

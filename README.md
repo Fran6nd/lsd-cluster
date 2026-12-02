@@ -86,6 +86,9 @@ install.sh does with that image. `LSDC_IMAGE` (inside the cluster)
 names the lsd-docker image instances use; a local build of lsd-docker
 gets in with `docker save <image> | docker exec -i <cluster> docker load`.
 
+`dev/release.sh` tags a version (2026.12.03.1); CI tests it and publishes
+`ghcr.io/fran6nd/lsd-cluster`.
+
 ## License
 
 GPL-3.0, as lsd-docker. See [LICENSE](LICENSE).
