@@ -54,6 +54,8 @@ lsdc account list
 lsdc outdated                   # fetch the newest lsd-docker; who is behind
 lsdc update all                 # move them to it (lsd-docker's own update, one by one)
 
+lsdc self-update                # the newest lsdc itself; no server restarts
+
 lsdc stop tdm; lsdc start all; lsdc logs ctf -f
 lsdc rm tdm [--keep-data]
 ```

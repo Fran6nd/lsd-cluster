@@ -13,9 +13,10 @@ cd "$(dirname "$0")/.."
 
 IMAGE=${IMAGE:-lsd-cluster:smoke}
 C=lsdc-smoke-$$
+NEWER=lsdc-smoke-newer:$$
 [ -n "${SKIP_BUILD:-}" ] || docker build -q -t "$IMAGE" . >/dev/null
 
-cleanup() { docker rm -f -v "$C" >/dev/null 2>&1 || true; docker volume rm "$C" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -f -v "$C" >/dev/null 2>&1 || true; docker volume rm "$C" >/dev/null 2>&1 || true; docker image rm "$NEWER" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
@@ -78,5 +79,20 @@ lsdc one status | grep -q 'server: *running' || fail "rm of three touched one"
 lsdc rm one --keep-data | grep -q 'is kept' || fail "rm --keep-data"
 refused "a new instance over kept data" new one-2
 ok "removed with its own volume, the other untouched"
+
+# --- lsdc replaced by a newer image's, nothing recreated
+lsdc new still >/dev/null || fail "new still"
+was=$(inner inspect -f '{{.State.StartedAt}}' still)
+printf 'FROM %s\nRUN echo 9999.1 >/usr/local/share/lsd-cluster/VERSION && echo "# newer" >>/usr/local/bin/lsdc\n' "$IMAGE" \
+	| docker build -q -t "$NEWER" - >/dev/null
+docker save "$NEWER" | docker exec -i "$C" docker load -q >/dev/null
+self_update() { docker exec -e LSDC_SELF_IMAGE="$NEWER" "$C" lsdc self-update; }
+self_update 2>/dev/null | grep -q -- '-> 9999.1$' || fail "self-update"
+[ "$(lsdc version)" = 9999.1 ] || fail "self-update: version says $(lsdc version)"
+lsdc ls | grep -q '^still ' || fail "the new lsdc does not run"
+[ "$(inner inspect -f '{{.State.StartedAt}}' still)" = "$was" ] || fail "self-update restarted an instance"
+docker save "$NEWER" | docker exec -i "$C" docker load -q >/dev/null
+self_update 2>/dev/null | grep -q '^already the newest' || fail "self-update, a second time"
+ok "lsdc updated itself, the instance running on"
 
 echo "SMOKE OK"

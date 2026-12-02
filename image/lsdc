@@ -14,6 +14,8 @@ set -eu
 
 IMAGE=${LSDC_IMAGE:-ghcr.io/fran6nd/lsd-docker}
 PORTS=${LSDC_PORTS:-32887-32906}
+SELF_IMAGE=${LSDC_SELF_IMAGE:-ghcr.io/fran6nd/lsd-cluster}
+SELF_VERSION=/usr/local/share/lsd-cluster/VERSION
 SHARED=lsd-shared
 LABEL=lsd-cluster.instance
 PORT_LO=${PORTS%-*}
@@ -37,6 +39,8 @@ lsdc -- administer the lsd-docker servers of this cluster
   lsdc start|stop|restart <name>... | all
   lsdc logs <name> [docker logs options]
   lsdc rm <name> [--keep-data]
+
+  lsdc self-update                          the newest lsdc (nothing restarts); lsdc version says which
 
   lsdc account ...                          the accounts of every instance (shared):
                                             list, add <name> [caps], caps, passwd, rm
@@ -65,7 +69,7 @@ check_name() {
 	echo "$1" | grep -Eq '^[a-z0-9][a-z0-9_.-]{0,30}$' \
 		|| die "$1: a name is lowercase letters, digits, _ . - (at most 31)"
 	case "$1" in
-	all|help|new|ls|ports|port|rename|outdated|update|start|stop|restart|logs|rm|account|version)
+	all|help|new|ls|ports|port|rename|outdated|update|start|stop|restart|logs|rm|account|version|self-update)
 		die "$1 is a word of lsdc's: another name" ;;
 	"$SHARED") die "$1 is the shared volume's name: another one" ;;
 	# lsd-docker's update makes and deletes <name>-next and <name>-old
@@ -161,12 +165,14 @@ have_image() {
 	docker pull -q "$IMAGE" >/dev/null || die "cannot pull $IMAGE"
 }
 
-# The newest image, if the registry answers; the one here if not.
-fetch_image() {
-	docker pull -q "$IMAGE" >/dev/null 2>&1 \
-		|| echo "lsdc: could not reach the registry; comparing with the image already here" >&2
-	[ -n "$(image_id)" ] || die "no $IMAGE here and none could be pulled"
+# The newest of an image, if the registry answers; the one here if not.
+fetch() {
+	docker pull -q "$1" >/dev/null 2>&1 \
+		|| echo "lsdc: could not reach the registry; going by the image already here" >&2
+	docker image inspect "$1" >/dev/null 2>&1 || die "no $1 here and none could be pulled"
 }
+
+fetch_image() { fetch "$IMAGE"; }
 
 outdated_p() {
 	[ "$(docker inspect -f '{{.Image}}' "$1")" != "$(image_id)" ]
@@ -330,6 +336,32 @@ cmd_update() {
 	done
 }
 
+# lsdc itself, out of the newest cluster image into this container. The
+# instances run on, which recreating the container on that image would
+# stop; only the Docker engine is as old as the container until then.
+cmd_self_update() {
+	fetch "$SELF_IMAGE"
+	old=$(cat "$SELF_VERSION")
+	c=$(docker create "$SELF_IMAGE")
+	new=$(mktemp -d)
+	if docker cp -q "$c:/usr/local/bin/lsdc" "$new/lsdc" && docker cp -q "$c:$SELF_VERSION" "$new/VERSION"; then got=1; else got=''; fi
+	docker rm -v "$c" >/dev/null
+	docker image rm "$SELF_IMAGE" >/dev/null 2>&1 || true
+	[ -n "$got" ] || { rm -r "$new"; die "$SELF_IMAGE has no lsdc in it; nothing changed"; }
+	if cmp -s "$new/lsdc" "$(command -v lsdc)" && cmp -s "$new/VERSION" "$SELF_VERSION"; then
+		rm -r "$new"
+		echo "already the newest lsdc ($old)"
+		return
+	fi
+	# moved into place, not written over: this very file is being read
+	cp "$new/lsdc" /usr/local/bin/lsdc.new
+	chmod 755 /usr/local/bin/lsdc.new
+	cp "$new/VERSION" "$SELF_VERSION"
+	mv /usr/local/bin/lsdc.new /usr/local/bin/lsdc
+	rm -r "$new"
+	echo "lsdc $old -> $(cat "$SELF_VERSION")"
+}
+
 cmd_state() {
 	verb=$1; shift
 	[ $# -gt 0 ] || die "$verb <name>... | all"
@@ -432,7 +464,8 @@ start|stop|restart) cmd_state "$@" ;;
 logs) shift; [ $# -gt 0 ] || die "logs <name>"; n=$1; shift; is_instance "$n" || die "no instance called $n"; exec docker logs "$@" "$n" ;;
 rm) shift; cmd_rm "$@" ;;
 account) shift; cmd_account "$@" ;;
-version) cat /usr/local/share/lsd-cluster/VERSION ;;
+self-update) cmd_self_update ;;
+version) cat "$SELF_VERSION" ;;
 *)
 	[ $# -ge 2 ] || die "$1: what? (lsdc help)"
 	cmd_lsdctl "$@"

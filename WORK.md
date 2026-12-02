@@ -35,6 +35,7 @@ DONE (commit), BLOCKED (on what).
 | 10 | `new` only takes a port (lsd-docker's defaults, then lsdctl configures it); `ports`; `port <name> <P>`; the published port follows the settings after any lsdctl command | DONE (tested live) |
 | 5 | Interactive terminal: a shell inside the cluster with autocomplete (instances, lsdctl commands) to move between instances and run commands on the current one | TODO |
 | 11 | `rename <name> <new name>`: an instance called something else, still running | DONE (dev/smoke.sh) |
+| 12 | `lsdc self-update`: lsdc itself from the newest published image | DONE (dev/smoke.sh) |
 | 3 | lsd-docker: `lsdctl account list\|add\|caps\|passwd\|rm` (patches 0003-accounts, 0004-console-redact) | DONE (lsd-docker fd004e5; reaches instances with lsd-docker's next release) |
 
 ## Log
@@ -52,3 +53,4 @@ DONE (commit), BLOCKED (on what).
 - 2026-11-25: owner: instances start unlisted; the wizard asks. new sets masterlist_enabled False; lsd-docker's setup (quick and full) asks "List the server publicly" with the current value as its default. Checked live: a new instance is unlisted and never reaches a masterlist.
 - 2026-12-03: owner: rename an instance (item 11). It is `docker rename`: nothing restarts, the image, port and data stay. For that the label only says a container is the cluster's (its value is the name it was made with), and an instance's data is the volume on its /data, not the one called like it: `new` with a freed name takes a volume with a number (one-2). Refused: a taken name, lsdc's own words, lsd-shared, *-old and *-next (lsd-docker's update makes and deletes containers so called). dev/smoke.sh added: a throwaway cluster, nothing published on the host.
 - 2026-12-03: item 7: until now no image was published, so install.sh had nothing to pull. CI as above, amd64 and arm64; versions are lsd-docker's, the date and a counter.
+- 2026-12-03: owner: get new versions through lsdc (item 12). self-update copies lsdc and VERSION out of the newest cluster image into the running container: recreating the container would stop every server, and a container cannot recreate itself without the host's docker socket. The Docker engine inside stays as old as the container.
