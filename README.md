@@ -52,7 +52,7 @@ lsdc account add alice admin    # an admin on every instance (password asked for
 lsdc account list
 
 lsdc outdated                   # fetch the newest lsd-docker; who is behind
-lsdc update all                 # move them to it (lsd-docker's own update, one by one)
+lsdc update all                 # move them to it (lsd-docker's own update, one by one; players are warned 5 s before)
 
 lsdc self-update                # the newest lsdc itself; no server restarts
 
