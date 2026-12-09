@@ -319,12 +319,15 @@ cmd_outdated() {
 	[ -n "$behind" ] || echo "every instance runs it"
 }
 
-# Tell whoever plays on a running instance that it is about to go down,
-# and leave them the time to read it. Best effort: an instance that
+# Tell the people playing on a running instance that it is about to go
+# down, and leave them the time to read it; with none there, go at once. Best effort: an instance that
 # cannot be told is updated all the same.
 WARN_SECS=5
 warn_down() {
 	running "$1" || return 0
+	# nobody but bots there: nobody to tell, nothing to wait for (an
+	# instance too old for `lsdctl people` says nothing, and is told)
+	[ "$(docker exec "$1" lsdctl people 2>/dev/null </dev/null)" != 0 ] || return 0
 	docker exec "$1" lsdctl say "Server update: restarting in $WARN_SECS seconds. Reconnect in a moment." \
 		</dev/null >/dev/null 2>&1 || return 0
 	sleep "$WARN_SECS"
