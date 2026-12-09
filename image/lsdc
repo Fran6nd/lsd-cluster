@@ -36,6 +36,8 @@ lsdc -- administer the lsd-docker servers of this cluster
   lsdc rename <name> <new name>             the name it has here (what players see: lsdc <name> set masterlist_name)
   lsdc outdated                             fetch the newest image; list who is behind
   lsdc update <name>... | all               move instances to the newest image (players are told 5 s before)
+  lsdc update --version V <name>... | all   move them to that version instead -- back to an older one too
+                                            (V as `lsdc ls` shows it: 2026.12.09.4; latest: the newest)
   lsdc start|stop|restart <name>... | all
   lsdc logs <name> [docker logs options]
   lsdc rm <name> [--keep-data]
@@ -330,20 +332,37 @@ warn_down() {
 
 # lsd-docker's own update, once per instance, on the image fetched once:
 # it keeps the container's name, volumes (the shared one too), labels,
-# restart policy and port.
+# restart policy and port. --version V moves them to that release
+# instead, an older one as well (V is a release's tag, 2026.12.09.4;
+# latest is the newest). The tag is always said: lsd-docker's update
+# otherwise keeps the one the container was made from, and an instance
+# moved to an older release would stay on it. The move itself is made by
+# the newest image's update, which knows --tag, whatever the release.
 cmd_update() {
-	[ $# -gt 0 ] || die "update <name>... | all"
-	fetch_image
+	version=latest
+	if [ "${1:-}" = --version ]; then
+		[ $# -ge 2 ] || die "update --version <V> <name>... | all"
+		version=$2
+		shift 2
+	fi
+	[ $# -gt 0 ] || die "update [--version V] <name>... | all"
+	case "$version" in
+	*[!0-9a-z.-]*|'') die "$version: not a version (2026.12.09.4, or latest)" ;;
+	esac
+	image=$IMAGE:$version
+	fetch "$image"
+	[ "$version" = latest ] || fetch_image
+	want=$(docker image inspect -f '{{.Id}}' "$image")
 	for spec in "$@"; do
 		for n in $(targets "$spec"); do
-			if ! outdated_p "$n"; then
-				echo "$n: already on the newest image"
+			if [ "$(docker inspect -f '{{.Image}}' "$n")" = "$want" ]; then
+				echo "$n: already on $version"
 				continue
 			fi
-			echo "$n: updating"
+			echo "$n: moving to $version"
 			warn_down "$n"
 			docker run --rm --volumes-from "$n" -v /var/run/docker.sock:/var/run/docker.sock \
-				"$IMAGE" update --name "$n" --no-pull
+				"$IMAGE" update --name "$n" --no-pull --tag "$version"
 		done
 	done
 }

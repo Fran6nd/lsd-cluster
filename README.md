@@ -53,6 +53,7 @@ lsdc account list
 
 lsdc outdated                   # fetch the newest lsd-docker; who is behind
 lsdc update all                 # move them to it (lsd-docker's own update, one by one; players are warned 5 s before)
+lsdc update --version 2026.12.09.4 all   # back to an older release (or any one); --version latest returns
 
 lsdc self-update                # the newest lsdc itself; no server restarts
 
