@@ -37,7 +37,7 @@ lsdc -- administer the lsd-docker servers of this cluster
   lsdc outdated                             fetch the newest image; list who is behind
   lsdc update <name>... | all               move instances to the newest image (players are told 5 s before)
   lsdc update --version V <name>... | all   move them to that version instead -- back to an older one too
-                                            (V as `lsdc ls` shows it: 2026.12.09.4; latest: the newest)
+                                            (V as lsdc ls shows it, 2026.12.09.4; latest: the newest)
   lsdc start|stop|restart <name>... | all
   lsdc logs <name> [docker logs options]
   lsdc rm <name> [--keep-data]
